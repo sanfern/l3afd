@@ -197,6 +197,8 @@ func getCountVecByMetricName(name string) *prometheus.CounterVec {
 		return stats.BPFStopCount
 	case "l3afd_BPFUpdateFailedCount":
 		return stats.BPFUpdateFailedCount
+	case "l3afd_BPFIfindexChangedCount":
+		return stats.BPFIfindexChangedCount
 	default:
 		return nil
 	}

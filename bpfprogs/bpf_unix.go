@@ -18,6 +18,7 @@ import (
 	"unsafe"
 
 	"github.com/l3af-project/l3afd/v2/models"
+	"github.com/l3af-project/l3afd/v2/stats"
 	"github.com/l3af-project/l3afd/v2/utils"
 
 	"github.com/cilium/ebpf"
@@ -575,12 +576,12 @@ func (b *BPF) isAttachedToInterface() bool {
 	if b.Link == nil || b.IfaceName == "" {
 		return true
 	}
-	log.Info().Msgf("isAttachedToInterface - %s link and Interface %s is not empty", b.Program.Name, b.IfaceName)
 	info, err := b.Link.Info()
 	if err != nil {
 		// The link's file descriptor is no longer valid, e.g. the kernel
 		// tore it down when the interface was removed.
 		log.Warn().Err(err).Msgf("isAttachedToInterface - %s failed to fetch link info", b.Program.Name)
+		stats.AddForInterface(1, stats.BPFIfindexChangedCount, b.Program.Name, b.IfaceName)
 		return false
 	}
 
@@ -597,6 +598,7 @@ func (b *BPF) isAttachedToInterface() bool {
 
 	if !ifindexMatches(linkIfindex, b.IfaceName) {
 		log.Warn().Msgf("isAttachedToInterface - %s link ifindex %d does not match interface %s", b.Program.Name, linkIfindex, b.IfaceName)
+		stats.AddForInterface(1, stats.BPFIfindexChangedCount, b.Program.Name, b.IfaceName)
 		return false
 	}
 
