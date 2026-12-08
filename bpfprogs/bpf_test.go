@@ -1144,3 +1144,74 @@ func TestBPF_Start_SetsIfaceName(t *testing.T) {
 		t.Errorf("BPF.Start() IfaceName = %q, want %q", b.IfaceName, "eth7")
 	}
 }
+
+// TestBPF_Stop_ConfigDone verifies Stop never blocks on the Done send when the
+// config monitor isn't listening (Done nil, or no receiver), and still
+// delivers it when a receiver is present.
+func TestBPF_Stop_ConfigDone(t *testing.T) {
+	origRunning, origStartTime, origStopCount := stats.BPFRunning, stats.BPFStartTime, stats.BPFStopCount
+	defer func() {
+		stats.BPFRunning, stats.BPFStartTime, stats.BPFStopCount = origRunning, origStartTime, origStopCount
+	}()
+	stats.BPFRunning = prometheus.NewGaugeVec(prometheus.GaugeOpts{Name: "test_BPFRunning"},
+		[]string{"ebpf_program", "version", "direction", "interface_name", "ipv4_address"})
+	stats.BPFStartTime = prometheus.NewGaugeVec(prometheus.GaugeOpts{Name: "test_BPFStartTime"},
+		[]string{"ebpf_program", "direction", "interface_name", "ipv4_address"})
+
+	newBPF := func(done chan bool) *BPF {
+		return &BPF{
+			Program: models.BPFProgram{
+				Name:           "nfprogram",
+				CmdConfig:      "config",
+				ConfigFilePath: "/tmp/config",
+			},
+			FilePath:   GetTestExecutablePath(),
+			Done:       done,
+			HostConfig: &config.Config{StopConfigTimeout: 100 * time.Millisecond},
+		}
+	}
+
+	tests := []struct {
+		name         string
+		done         chan bool
+		withReceiver bool
+	}{
+		{name: "NilDone"},
+		{name: "NoReceiver", done: make(chan bool)},
+		{name: "WithReceiver", done: make(chan bool), withReceiver: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			b := newBPF(tt.done)
+			received := make(chan bool, 1)
+			if tt.withReceiver {
+				go func() { received <- <-tt.done }()
+			}
+
+			finished := make(chan struct{})
+			go func() {
+				defer close(finished)
+				_ = b.Stop("eth0", "", models.IngressType, false)
+			}()
+			select {
+			case <-finished:
+			case <-time.After(5 * time.Second):
+				t.Fatal("BPF.Stop() blocked on the Done channel")
+			}
+
+			if b.Done != nil {
+				t.Errorf("BPF.Stop() left Done set, want nil")
+			}
+			if tt.withReceiver {
+				select {
+				case v := <-received:
+					if !v {
+						t.Errorf("receiver got %v, want true", v)
+					}
+				case <-time.After(time.Second):
+					t.Error("receiver never got the stop signal")
+				}
+			}
+		})
+	}
+}
