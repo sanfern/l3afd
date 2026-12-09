@@ -142,6 +142,7 @@ func deserializeProgram(ctx context.Context, r *models.L3AFMetaData, hostconfig 
 	g.ProgID.Store(r.ProgID)
 	g.Ctx = ctx
 	g.HostConfig = hostconfig
+	g.IfaceName = iface // not serialized; needed by IsLoaded's attachment check
 	g.Done = nil
 	g.BpfMaps = make(map[string]bpfprogs.BPFMap)
 	if err := convertBPFMap(r.BpfMaps, g, &g.BpfMaps, iface); err != nil {

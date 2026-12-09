@@ -50,9 +50,8 @@ var (
 const executePerm uint32 = 0111
 const bpfStatus string = "RUNNING"
 
-// stopConfigTimeout bounds how long Stop waits for the config monitor to
-// receive on Done. It is a var so tests can shorten it.
-var stopConfigTimeout = 5 * time.Second
+// defaultStopConfigTimeout is used when HostConfig.StopConfigTimeout is unset.
+const defaultStopConfigTimeout = 5 * time.Second
 
 // BPF defines run time details for BPFProgram.
 type BPF struct {
@@ -312,10 +311,14 @@ func (b *BPF) Stop(ifaceName, ipv4_address, direction string, chain bool) error 
 		// or the config goroutine already exited. An unconditional send would
 		// block forever while pMonitor holds its locks, so bound the wait.
 		if b.Done != nil {
+			timeout := defaultStopConfigTimeout
+			if b.HostConfig != nil && b.HostConfig.StopConfigTimeout > 0 {
+				timeout = b.HostConfig.StopConfigTimeout
+			}
 			select {
 			case b.Done <- true:
-			case <-time.After(stopConfigTimeout):
-				log.Warn().Msgf("Stop - %s config monitor did not acknowledge stop within %s", b.Program.Name, stopConfigTimeout)
+			case <-time.After(timeout):
+				log.Warn().Msgf("Stop - %s config monitor did not acknowledge stop within %s", b.Program.Name, timeout)
 			}
 			b.Done = nil
 		}
